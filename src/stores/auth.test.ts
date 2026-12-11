@@ -1,11 +1,36 @@
 import { createPinia, setActivePinia } from 'pinia';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { storeOAuthState } from '@/utils/auth';
 import { useAuthStore } from './auth';
+
+const mocks = vi.hoisted(() => ({
+  sessionMode: 'bearer' as 'bearer' | 'cookie',
+  getCurrentUser: vi.fn(),
+}));
+
+vi.mock('@/constants/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/constants/auth')>();
+  return {
+    ...actual,
+    get AUTH_SESSION_MODE() {
+      return mocks.sessionMode;
+    },
+  };
+});
+
+vi.mock('@/services', () => ({
+  getAuthService: () => ({ getCurrentUser: mocks.getCurrentUser }),
+}));
+
+const currentUser = (name: string) => ({ id: 1, name, created_ts: 0 });
 
 describe('useAuthStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     localStorage.clear();
+    sessionStorage.clear();
+    mocks.sessionMode = 'bearer';
+    mocks.getCurrentUser.mockReset();
   });
 
   it('initialises with unauthenticated state', () => {
@@ -34,6 +59,16 @@ describe('useAuthStore', () => {
       store.setAuth('test-token', 'testuser', 'Test User', 'test@example.com');
       expect(store.name).toBe('Test User');
       expect(store.email).toBe('test@example.com');
+    });
+
+    it('does not store a token when the session is kept in a cookie', () => {
+      const store = useAuthStore();
+      localStorage.setItem('auth_token', 'old-token');
+      store.setAuth(null, 'testuser');
+      expect(store.isAuthenticated).toBe(true);
+      expect(store.token).toBeNull();
+      expect(localStorage.getItem('auth_token')).toBeNull();
+      expect(localStorage.getItem('username')).toBe('testuser');
     });
 
     it('persists auth token and username to localStorage', () => {
@@ -157,6 +192,94 @@ describe('useAuthStore', () => {
       expect(store.isAuthenticated).toBe(true);
       expect(store.token).toBe('new-token');
       expect(store.username).toBe('newuser');
+    });
+  });
+
+  describe('initAuth in cookie mode', () => {
+    it('restores a session without a token', () => {
+      mocks.sessionMode = 'cookie';
+      localStorage.setItem('username', 'storeduser');
+      const store = useAuthStore();
+      store.initAuth();
+      expect(store.isAuthenticated).toBe(true);
+      expect(store.token).toBeNull();
+    });
+
+    it('does not restore a session without a token in bearer mode', () => {
+      localStorage.setItem('username', 'storeduser');
+      const store = useAuthStore();
+      store.initAuth();
+      expect(store.isAuthenticated).toBe(false);
+    });
+  });
+
+  describe('syncSession', () => {
+    it('does not call the backend in bearer mode without a token', async () => {
+      const store = useAuthStore();
+      await store.syncSession();
+      expect(mocks.getCurrentUser).not.toHaveBeenCalled();
+    });
+
+    it('clears the session when the backend reports no current user', async () => {
+      const store = useAuthStore();
+      store.setAuth('expired-token', 'testuser');
+      mocks.getCurrentUser.mockResolvedValue(null);
+
+      await store.syncSession(true);
+
+      expect(mocks.getCurrentUser).toHaveBeenCalledWith('expired-token');
+      expect(store.isAuthenticated).toBe(false);
+      expect(localStorage.getItem('auth_token')).toBeNull();
+    });
+
+    it('keeps the session and updates the username from the backend', async () => {
+      const store = useAuthStore();
+      store.setAuth('token', 'oldname');
+      mocks.getCurrentUser.mockResolvedValue(currentUser('newname'));
+
+      await store.syncSession(true);
+
+      expect(store.isAuthenticated).toBe(true);
+      expect(store.username).toBe('newname');
+      expect(localStorage.getItem('username')).toBe('newname');
+    });
+
+    it('keeps the session when the backend cannot be reached', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const store = useAuthStore();
+      store.setAuth('token', 'testuser');
+      mocks.getCurrentUser.mockRejectedValue(new Error('offline'));
+
+      await store.syncSession(true);
+
+      expect(store.isAuthenticated).toBe(true);
+      consoleError.mockRestore();
+    });
+
+    it('restores a cookie session and the provider used to sign in', async () => {
+      mocks.sessionMode = 'cookie';
+      storeOAuthState('state', 'github');
+      const store = useAuthStore();
+      mocks.getCurrentUser.mockResolvedValue(currentUser('user@example.com'));
+
+      await store.syncSession();
+
+      expect(mocks.getCurrentUser).toHaveBeenCalledWith(null);
+      expect(store.isAuthenticated).toBe(true);
+      expect(store.username).toBe('user@example.com');
+      expect(store.loginMethod).toBe('github');
+    });
+
+    it('shares one check between callers unless forced', async () => {
+      mocks.sessionMode = 'cookie';
+      const store = useAuthStore();
+      mocks.getCurrentUser.mockResolvedValue(null);
+
+      await Promise.all([store.syncSession(), store.syncSession(), store.whenSessionChecked()]);
+      expect(mocks.getCurrentUser).toHaveBeenCalledTimes(1);
+
+      await store.syncSession(true);
+      expect(mocks.getCurrentUser).toHaveBeenCalledTimes(2);
     });
   });
 });

@@ -1,8 +1,17 @@
-import { GITHUB_AUTH_ERROR_MESSAGES, LOGIN_ERROR_MESSAGES } from '@/constants/auth';
-import type { GitHubAuthData, LoginCredentials } from '@/types/auth';
+import {
+  AUTH_SESSION_MODE,
+  LOGIN_ERROR_MESSAGES,
+  OAUTH_ERROR_MESSAGES,
+  OAUTH_PROVIDERS,
+} from '@/constants/auth';
+import type {
+  CurrentUser,
+  LoginCredentials,
+  OAuthProviderConfig,
+  OAuthProviderId,
+} from '@/types/auth';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
-const GITHUB_AUTH_API = import.meta.env.VITE_GITHUB_AUTH_API;
 
 const normaliseErrorText = (errorText: string): string => {
   const trimmed = errorText.trim();
@@ -61,6 +70,44 @@ const mapLoginErrorMessage = (errorText: string, status: number): string => {
   return normalisedText || getLoginErrorMessageByStatus(status);
 };
 
+/**
+ * Adds the session credentials to a request: the bearer token when one is given,
+ * and the session cookie in `cookie` mode.
+ */
+const withSession = (init: RequestInit, token: string | null): RequestInit => ({
+  ...init,
+  ...(AUTH_SESSION_MODE === 'cookie' && { credentials: 'include' as const }),
+  headers: {
+    ...init.headers,
+    ...(token && { Authorization: `Bearer ${token}` }),
+  },
+});
+
+const getStoredToken = (): string | null => localStorage.getItem('auth_token');
+
+/**
+ * Reads a bearer token from a response body.
+ * The backend may return the token as a JSON string (`"abc"`) or as plain text (`abc`).
+ */
+const parseTokenResponse = async (response: Response): Promise<string> => {
+  const text = (await response.text()).trim();
+  if (text.startsWith('"')) {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (typeof parsed === 'string') return parsed;
+    } catch {
+      // Fall through and use the raw text.
+    }
+  }
+  return text;
+};
+
+const isOAuthProviderConfig = (value: unknown): value is OAuthProviderConfig => {
+  if (!value || typeof value !== 'object') return false;
+  const { client_id, target } = value as Record<string, unknown>;
+  return typeof client_id === 'string' && client_id !== '' && typeof target === 'string';
+};
+
 export const authService = {
   async login(credentials: LoginCredentials): Promise<string> {
     const response = await fetch(`${API_BASE_URL}/api/bearer/from_login_password`, {
@@ -77,53 +124,78 @@ export const authService = {
       throw new Error(errorMessage);
     }
 
-    const token = await response.text();
-    return token;
+    return parseTokenResponse(response);
   },
 
-  async loginWithGitHub(code: string): Promise<GitHubAuthData> {
-    const response = await fetch(`${GITHUB_AUTH_API}/api/auth`, {
+  /**
+   * Gets the client ID and authorisation endpoint
+   * used to build the OAuth2 request for a provider.
+   */
+  async getOAuthProviderConfig(provider: OAuthProviderId): Promise<OAuthProviderConfig> {
+    const { label } = OAUTH_PROVIDERS[provider];
+    const response = await fetch(`${API_BASE_URL}/api/auth/${provider}`);
+
+    if (!response.ok) {
+      throw new Error(OAUTH_ERROR_MESSAGES.providerUnavailable(label));
+    }
+
+    const config: unknown = await response.json();
+    if (!isOAuthProviderConfig(config)) {
+      throw new Error(OAUTH_ERROR_MESSAGES.providerUnavailable(label));
+    }
+
+    return config;
+  },
+
+  /**
+   * Exchanges the code from an OAuth2 callback for a bearer token.
+   * The backend uses `iss` to select the provider.
+   */
+  async loginWithOAuth(code: string, iss: string, provider: OAuthProviderId): Promise<string> {
+    const response = await fetch(`${API_BASE_URL}/api/bearer/from_oauth`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, iss }),
     });
 
     if (!response.ok) {
-      throw new Error(GITHUB_AUTH_ERROR_MESSAGES.generic);
+      throw new Error(OAUTH_ERROR_MESSAGES.generic(OAUTH_PROVIDERS[provider].label));
     }
 
-    return response.json() as Promise<GitHubAuthData>;
+    return parseTokenResponse(response);
+  },
+
+  /**
+   * Gets the signed-in user, or `null` when the session is missing or has expired.
+   * Uses the given token, or the stored one if none is given.
+   */
+  async getCurrentUser(token: string | null = getStoredToken()): Promise<CurrentUser | null> {
+    const response = await fetch(
+      `${API_BASE_URL}/api/current_user`,
+      withSession({ method: 'POST' }, token),
+    );
+
+    if (!response.ok) {
+      throw new Error(`Failed to get the current user: ${response.status}`);
+    }
+
+    return (await response.json()) as CurrentUser | null;
   },
 
   async logout(): Promise<void> {
-    const token = localStorage.getItem('auth_token');
-
-    const response = await fetch(`${API_BASE_URL}/api/sign_out`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token && { Authorization: `Bearer ${token}` }),
-      },
-    });
+    const response = await fetch(
+      `${API_BASE_URL}/api/sign_out`,
+      withSession(
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        },
+        getStoredToken(),
+      ),
+    );
 
     if (!response.ok) {
       throw new Error(`Logout failed: ${response.status}`);
-    }
-  },
-
-  async revokeGitHub(): Promise<void> {
-    const token = localStorage.getItem('auth_token');
-
-    const response = await fetch(`${GITHUB_AUTH_API}/api/auth/revoke`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token && { Authorization: `Bearer ${token}` }),
-      },
-    });
-
-    if (!response.ok) {
-      throw new Error(GITHUB_AUTH_ERROR_MESSAGES.revoke);
     }
   },
 };
