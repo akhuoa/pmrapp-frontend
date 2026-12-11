@@ -65,8 +65,7 @@ cp .env.example .env
 - `VITE_API_BASE_URL` - Base URL for the PMR API server (default: `http://127.0.0.1:9380` for local Rust backend)
 - `VITE_DOWNLOAD_API` - Base URL of the service used for COMBINE and workspace archive downloads. _(This will be removed after all download APIs are available on PMR3.)_
 - `VITE_DOWNLOAD_HOST` - Optional base URL used for workspace archive links when the site and download API are hosted on different origins. If unset, the app uses the current host. Not required for same-origin production deployments.
-- `VITE_GITHUB_CLIENT_ID` - Public client ID of the GitHub OAuth application used for sign-in.
-- `VITE_GITHUB_AUTH_API` - Base URL of the backend endpoint that completes GitHub OAuth authentication.
+- `VITE_AUTH_SESSION_MODE` - Optional. How the login session with the backend is kept: `bearer` (default) stores a token in the browser and works across domains, such as GitHub Pages; `cookie` uses the backend's session cookie and only works when the app and the backend share the same domain.
 - `VITE_GITHUB_ISSUES_URL` - Optional GitHub issues URL for reporting bugs or providing feedback. Leave it unset or set it to your repository's issues page to override the default value.
 - `VITE_GA_MEASUREMENT_ID` - Google Analytics 4 measurement ID. Leave unset to disable analytics.
 - `VITE_BASE_PATH` - Deployment path used for generated asset and router URLs.
