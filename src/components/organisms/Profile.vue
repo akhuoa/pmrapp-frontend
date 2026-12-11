@@ -3,10 +3,9 @@ import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import ActionButton from '@/components/atoms/ActionButton.vue';
 import ConfirmDialog from '@/components/atoms/ConfirmDialog.vue';
-import GitHubIcon from '@/components/icons/GitHubIcon.vue';
 import LogoutIcon from '@/components/icons/LogoutIcon.vue';
 import UserIcon from '@/components/icons/UserIcon.vue';
-import { GITHUB_AUTH_ERROR_MESSAGES, LOGOUT_ERROR_MESSAGES } from '@/constants/auth';
+import { LOGOUT_ERROR_MESSAGES, OAUTH_PROVIDERS } from '@/constants/auth';
 import { getAuthService } from '@/services';
 import { useAuthStore } from '@/stores/auth';
 
@@ -14,7 +13,10 @@ const authStore = useAuthStore();
 const router = useRouter();
 const authService = getAuthService();
 
-const isGitHubUser = computed(() => authStore.loginMethod === 'github');
+const oAuthProviderLabel = computed(() => {
+  const method = authStore.loginMethod;
+  return method && method !== 'password' ? OAUTH_PROVIDERS[method].label : null;
+});
 
 const avatarClasses = [
   'flex flex-shrink-0 items-center justify-center w-16 h-16 overflow-hidden',
@@ -22,7 +24,6 @@ const avatarClasses = [
 ];
 
 const showLogOutConfirm = ref(false);
-const showDisconnectGitHubConfirm = ref(false);
 
 const confirmLogOut = () => {
   showLogOutConfirm.value = true;
@@ -41,25 +42,6 @@ const handleLogOut = async () => {
 
 const cancelLogOut = () => {
   showLogOutConfirm.value = false;
-};
-
-const confirmDisconnectGitHub = () => {
-  showDisconnectGitHubConfirm.value = true;
-};
-
-const handleDisconnectGitHub = async () => {
-  showDisconnectGitHubConfirm.value = false;
-  try {
-    await authService.revokeGitHub();
-    authStore.clearAuth();
-    router.push('/');
-  } catch (error) {
-    console.error(GITHUB_AUTH_ERROR_MESSAGES.revoke, error);
-  }
-};
-
-const cancelDisconnectGitHub = () => {
-  showDisconnectGitHubConfirm.value = false;
 };
 </script>
 
@@ -92,6 +74,11 @@ const cancelDisconnectGitHub = () => {
         <span class="info-value">{{ authStore.name }}</span>
       </div>
 
+      <div class="info-row" v-if="oAuthProviderLabel">
+        <span class="label-field">Signed in with</span>
+        <span class="info-value">{{ oAuthProviderLabel }}</span>
+      </div>
+
       <div class="info-row" v-if="authStore.email">
         <span class="label-field">Email</span>
         <span class="info-value">{{ authStore.email }}</span>
@@ -102,23 +89,7 @@ const cancelDisconnectGitHub = () => {
     <section class="box" aria-labelledby="account-actions-heading">
       <h2 id="account-actions-heading" class="section-heading mb-4">Account actions</h2>
 
-      <!-- GitHub user: show disconnect option. -->
       <ActionButton
-        v-if="isGitHubUser"
-        type="button"
-        variant="secondary"
-        size="md"
-        content-section="profile_page"
-        custom-classes="!border-gray-300 dark:!border-gray-600 !text-foreground hover:!text-foreground"
-        @click="confirmDisconnectGitHub"
-      >
-        <GitHubIcon class="w-4 h-4" />
-        Disconnect GitHub
-      </ActionButton>
-
-      <!-- Password user: show logout option. -->
-      <ActionButton
-        v-else
         type="button"
         variant="secondary"
         size="md"
@@ -139,16 +110,6 @@ const cancelDisconnectGitHub = () => {
     cancel-label="Cancel"
     @confirm="handleLogOut"
     @cancel="cancelLogOut"
-  />
-
-  <ConfirmDialog
-    :show="showDisconnectGitHubConfirm"
-    title="Disconnect GitHub"
-    message="Are you sure you want to disconnect your GitHub account? This will revoke the application's authorisation."
-    confirm-label="Disconnect"
-    cancel-label="Cancel"
-    @confirm="handleDisconnectGitHub"
-    @cancel="cancelDisconnectGitHub"
   />
 </template>
 

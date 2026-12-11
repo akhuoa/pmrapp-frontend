@@ -36,6 +36,9 @@ if (LOGIN_DISABLED) {
   authStore.clearAuth();
 } else {
   authStore.initAuth();
+  // Check the stored session against the backend: this clears an expired session, and in cookie
+  // mode restores the session set by the backend's OAuth callback.
+  void authStore.syncSession();
 }
 
 // Synchronises authentication state across browser tabs.

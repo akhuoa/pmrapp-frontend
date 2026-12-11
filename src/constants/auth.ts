@@ -1,6 +1,38 @@
-export const GITHUB_OAUTH_AUTHORIZE_URL = 'https://github.com/login/oauth/authorize';
-export const GITHUB_OAUTH_SCOPE = 'user:email';
-export const OAUTH_STATE_KEY = 'github_oauth_state';
+import type { AuthSessionMode, OAuthProvider, OAuthProviderId } from '@/types/auth';
+
+export const OAUTH_STATE_KEY = 'oauth_pending_request';
+
+/**
+ * Supported OAuth2 providers, keyed by the provider identifier
+ * used in the backend's `/api/auth/<provider>` endpoint.
+ */
+export const OAUTH_PROVIDERS: Record<OAuthProviderId, OAuthProvider> = {
+  github: {
+    label: 'GitHub',
+    issuer: 'https://github.com/login/oauth',
+  },
+};
+
+/**
+ * Path (relative to the app's base path)
+ * that OAuth2 providers redirect back to in `bearer` mode.
+ * It must be registered as a callback URL in the provider's app settings.
+ */
+export const OAUTH_CALLBACK_PATH = 'callback/oauth';
+
+/**
+ * Path (relative to the backend's base URL)
+ * that OAuth2 providers redirect back to in `cookie` mode.
+ * The backend sets the session cookie and then redirects to `/`.
+ */
+export const BACKEND_OAUTH_CALLBACK_PATH = 'login/oauth';
+
+/**
+ * How the session with the backend is kept, set by `VITE_AUTH_SESSION_MODE`.
+ * Defaults to `bearer`, which works whether or not the frontend and backend share a domain.
+ */
+export const AUTH_SESSION_MODE: AuthSessionMode =
+  import.meta.env.VITE_AUTH_SESSION_MODE === 'cookie' ? 'cookie' : 'bearer';
 
 /**
  * Disables login via `VITE_LOGIN_DISABLED`, hiding the login button
@@ -17,11 +49,16 @@ export const LOGIN_ERROR_MESSAGES = {
   generic: 'Unable to sign in right now. Please try again.',
 } as const;
 
-export const GITHUB_AUTH_ERROR_MESSAGES = {
-  generic: 'GitHub authentication failed. Please try again.',
+export const OAUTH_ERROR_MESSAGES = {
+  generic: (provider: string) => `${provider} sign-in failed. Please try again.`,
+  providerUnavailable: (provider: string) =>
+    `${provider} sign-in is not available right now. Please try again later.`,
   stateVerification: 'Sign-in could not be verified. Please try again.',
-  oAuthErrorPrefix: 'GitHub sign-in failed.',
-  revoke: 'Failed to disconnect GitHub account. Please try again.',
+  issuerMismatch:
+    'Sign-in could not be verified because the response came from an unexpected provider.',
+  missingCode: 'Sign-in could not be completed because the response was incomplete.',
+  providerError: (provider: string, description: string) =>
+    `${provider} sign-in failed. ${description}`,
 } as const;
 
 export const LOGOUT_ERROR_MESSAGES = {

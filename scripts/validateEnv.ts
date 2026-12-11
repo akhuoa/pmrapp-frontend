@@ -43,21 +43,14 @@ const REQUIRED_VARS: RequiredVarSpec[] = [
     type: 'url',
   },
   {
-    name: 'VITE_GITHUB_CLIENT_ID',
-    description: 'public client ID of the GitHub OAuth application',
-    type: 'text',
-  },
-  {
-    name: 'VITE_GITHUB_AUTH_API',
-    description: 'base URL of the GitHub OAuth authentication API',
-    type: 'url',
-  },
-  {
     name: 'VITE_FEATURE_COMPARISON_SHEET_CSV_URL',
     description: 'CSV file URL for the feature comparison page',
     type: 'url',
   },
 ];
+
+/** Supported values of `VITE_AUTH_SESSION_MODE`. */
+const AUTH_SESSION_MODES = ['bearer', 'cookie'];
 
 /** GA4 measurement IDs look like `G-XXXXXXXXXX`. */
 const GA4_MEASUREMENT_ID_PATTERN = /^G-[A-Z0-9]{6,}$/i;
@@ -96,6 +89,15 @@ export function validateRequiredEnv(env: Record<string, string | undefined>): En
     problems.push({
       name: 'VITE_GA_MEASUREMENT_ID',
       reason: `expected a GA4 measurement ID in the format G-XXXXXXXXXX but got "${gaMeasurementId}" (optional; leave unset to disable analytics)`,
+    });
+  }
+
+  // Session mode is optional, but when it is set it must be one of the supported modes.
+  const authSessionMode = env.VITE_AUTH_SESSION_MODE;
+  if (isPresent(authSessionMode) && !AUTH_SESSION_MODES.includes(authSessionMode)) {
+    problems.push({
+      name: 'VITE_AUTH_SESSION_MODE',
+      reason: `expected one of ${AUTH_SESSION_MODES.join(', ')} but got "${authSessionMode}" (optional; leave unset to use bearer)`,
     });
   }
 
